@@ -1,0 +1,7 @@
+# Gradle
+.gradle/
+build/
+local.properties
+
+# 临时产物
+.workbuddy/
