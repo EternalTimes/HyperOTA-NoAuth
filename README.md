@@ -7,6 +7,7 @@
 - libxposed API 102（minApiVersion=102，targetApiVersion=102，staticScope=true）
 - 作用域：com.android.updater
 - 包名：com.tiramisuccat.hyperotanoauth
+- 显示名称：hyper ota extra
 - 入口：com.tiramisuccat.hyperotanoauth.OtaNoAuthModule
 
 ## 拦截点
@@ -44,15 +45,23 @@
 - AGP 9.7.0-alpha01（内置 Kotlin，KGP 2.5.0）
 - JDK 27（Zulu 27.0.1.1）
 - 仓库：阿里云镜像（public / gradle-plugin / google）+ google()
-- 命令：./gradlew :app:assembleRelease
-- 产物：app/build/outputs/apk/release/app-release.apk
+- 命令：./gradlew :app:assembleRelease，产物为未签名 APK
 
 JDK 28 EA（build 29）不可用：Gradle 解析版本目录时依赖的反射构造已被禁用，
 开关 -Djdk.reflect.allowNonSerializableConstruction=true 在 28 EA 上无效。
 
+## 签名
+
+- 命令：./sign.ps1
+- APK Signature Scheme v1 / v2 / v3
+- V3.2 混合签名：经典 RSA-3072 与后量子 ML-DSA-65 两个签名者
+- 密钥、血统、口令都在 keystore/，已 gitignore
+- 血统由 tools/MakeLineage.java 生成，每个签名者一份单证书血统
+- 签名密钥与旧版 debug 密钥不同，升级前需先卸载旧版
+
 ## 安装
 
-1. 安装 release/HyperOTA-NoAuth-1.1.0.apk。
+1. 安装 release/HyperOTA-NoAuth-1.2.0.apk。
 2. LSPosed 中启用模块，作用域 com.android.updater。
 3. 重启系统更新或软重启。
 

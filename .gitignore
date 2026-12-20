@@ -5,3 +5,6 @@ local.properties
 
 # 临时产物
 .workbuddy/
+
+# 签名密钥
+keystore/
