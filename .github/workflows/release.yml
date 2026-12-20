@@ -140,10 +140,10 @@ jobs:
           umask 077
           dir="$RUNNER_TEMP/ks"
           mkdir -p "$dir"
-          printf '%s' "$KEYSTORE_CLASSICAL_B64" | base64 -d > "$dir/classical-ec.p12"
-          printf '%s' "$KEYSTORE_PQC_B64" | base64 -d > "$dir/pqc-mldsa87.p12"
-          printf '%s' "$LINEAGE_CLASSICAL_B64" | base64 -d > "$dir/lineage-classical-ec.bin"
-          printf '%s' "$LINEAGE_PQC_B64" | base64 -d > "$dir/lineage-pqc-mldsa87.bin"
+          printf '%s' "$KEYSTORE_CLASSICAL_B64" | tr -d '[:space:]' | base64 -d > "$dir/classical-ec.p12"
+          printf '%s' "$KEYSTORE_PQC_B64" | tr -d '[:space:]' | base64 -d > "$dir/pqc-mldsa87.p12"
+          printf '%s' "$LINEAGE_CLASSICAL_B64" | tr -d '[:space:]' | base64 -d > "$dir/lineage-classical-ec.bin"
+          printf '%s' "$LINEAGE_PQC_B64" | tr -d '[:space:]' | base64 -d > "$dir/lineage-pqc-mldsa87.bin"
       - name: 签名并校验
         env:
           KS_CLASSICAL: ${{ runner.temp }}/ks/classical-ec.p12
