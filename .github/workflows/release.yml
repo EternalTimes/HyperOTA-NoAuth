@@ -126,6 +126,8 @@ jobs:
         run: |
           set -euo pipefail
           export APKSIGNER="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools/${{ env.SIGN_BUILD_TOOLS_DIR }}/apksigner"
+          KS_PASS="$(printf '%s' "${KS_PASS}" | tr -d '\r\n')"
+          export KS_PASS
           bash sign.sh
       - name: 清理密钥
         if: always()
