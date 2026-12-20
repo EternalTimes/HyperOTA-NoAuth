@@ -1,0 +1,158 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 发布用 tag，publish 为 true 时必填，例如 v1.2.0
+        required: false
+        type: string
+      publish:
+        description: 创建预发布并上传签名 APK
+        required: false
+        default: false
+        type: boolean
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  JAVA_DISTRIBUTION: zulu
+  JAVA_VERSION: '27'
+  SIGN_BUILD_TOOLS_DIR: 38.0.0-rc2
+  EXPECTED_CLASSICAL_SHA256: 56674e7e803c16acb0b00fd6a37201f8b640d6f2db4b5a618d2a760184c8a71b
+  EXPECTED_PQC_SHA256: cbdc75049280ff314a73d29f203c6612d9025a5cd3ecb9e98ae35e66e49f12e6
+
+jobs:
+  build:
+    name: 构建未签名 APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 安装 JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: ${{ env.JAVA_DISTRIBUTION }}
+          java-version: ${{ env.JAVA_VERSION }}
+      - name: 接受 SDK 许可
+        run: |
+          set -euo pipefail
+          sdk="$(command -v sdkmanager || true)"
+          if [ -z "$sdk" ]; then
+            sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          yes | "$sdk" --licenses > /dev/null 2>&1 || true
+      - name: 构建
+        run: bash ./gradlew :app:assembleRelease --no-daemon
+      - name: 上传未签名 APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: 签名并校验
+    needs: build
+    runs-on: ubuntu-latest
+    environment: signing
+    permissions:
+      contents: write
+    steps:
+      - name: 检出
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 安装 JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: ${{ env.JAVA_DISTRIBUTION }}
+          java-version: ${{ env.JAVA_VERSION }}
+      - name: 下载未签名 APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-apk
+          path: unsigned
+          merge-multiple: true
+      - name: 安装签名用 build-tools
+        run: |
+          set -euo pipefail
+          sdk="$(command -v sdkmanager || true)"
+          if [ -z "$sdk" ]; then
+            sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          for id in "build-tools;${{ env.SIGN_BUILD_TOOLS_DIR }}" "build-tools/${{ env.SIGN_BUILD_TOOLS_DIR }}"; do
+            if "$sdk" --install "$id" > /dev/null 2>&1; then break; fi
+          done
+          apksigner="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools/${{ env.SIGN_BUILD_TOOLS_DIR }}/apksigner"
+          test -x "$apksigner" || { echo "未找到 $apksigner" >&2; exit 1; }
+      - name: 还原密钥到临时目录
+        env:
+          KEYSTORE_CLASSICAL_B64: ${{ secrets.KEYSTORE_CLASSICAL_B64 }}
+          KEYSTORE_PQC_B64: ${{ secrets.KEYSTORE_PQC_B64 }}
+          LINEAGE_CLASSICAL_B64: ${{ secrets.LINEAGE_CLASSICAL_B64 }}
+          LINEAGE_PQC_B64: ${{ secrets.LINEAGE_PQC_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/ks"
+          mkdir -p "$dir"
+          printf '%s' "$KEYSTORE_CLASSICAL_B64" | base64 -d > "$dir/classical-ec.p12"
+          printf '%s' "$KEYSTORE_PQC_B64" | base64 -d > "$dir/pqc-mldsa87.p12"
+          printf '%s' "$LINEAGE_CLASSICAL_B64" | base64 -d > "$dir/lineage-classical-ec.bin"
+          printf '%s' "$LINEAGE_PQC_B64" | base64 -d > "$dir/lineage-pqc-mldsa87.bin"
+      - name: 签名并校验
+        env:
+          KS_CLASSICAL: ${{ runner.temp }}/ks/classical-ec.p12
+          KS_PQC: ${{ runner.temp }}/ks/pqc-mldsa87.p12
+          LINEAGE_CLASSICAL: ${{ runner.temp }}/ks/lineage-classical-ec.bin
+          LINEAGE_PQC: ${{ runner.temp }}/ks/lineage-pqc-mldsa87.bin
+          KS_PASS: ${{ secrets.KS_PASSWORD }}
+          IN_APK: unsigned/app-release-unsigned.apk
+          OUT_APK: signed/HyperOTA-NoAuth-1.2.0.apk
+          EXPECTED_CLASSICAL_SHA256: ${{ env.EXPECTED_CLASSICAL_SHA256 }}
+          EXPECTED_PQC_SHA256: ${{ env.EXPECTED_PQC_SHA256 }}
+        run: |
+          set -euo pipefail
+          export APKSIGNER="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools/${{ env.SIGN_BUILD_TOOLS_DIR }}/apksigner"
+          bash sign.sh
+      - name: 清理密钥
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ks"
+      - name: 上传签名 APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-apk
+          path: |
+            signed/HyperOTA-NoAuth-1.2.0.apk
+            signed/HyperOTA-NoAuth-1.2.0.apk.idsig
+          if-no-files-found: error
+          retention-days: 30
+      - name: 创建预发布
+        if: ${{ inputs.publish || github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          if [ -z "$tag" ]; then echo "缺少 tag" >&2; exit 1; fi
+          notes=$'GitHub Actions 自动构建产物。\n- 签名：v1 / v2 / v3.0 / v3.2 混合，ECDSA P-521 + ML-DSA-87\n- 签名工具：build-tools 38.0.0-rc2\n- 尚未真机验证'
+          gh release create "$tag" \
+            signed/HyperOTA-NoAuth-1.2.0.apk \
+            signed/HyperOTA-NoAuth-1.2.0.apk.idsig \
+            --verify-tag --prerelease \
+            --title "HyperOTA-NoAuth $tag" \
+            --notes "$notes" \
+            --repo "$GITHUB_REPOSITORY"
