@@ -6,7 +6,8 @@
 
 - libxposed API 102（minApiVersion=102，targetApiVersion=102，staticScope=true）
 - 作用域：com.android.updater
-- 入口：com.hyperota.noauth.OtaNoAuthModule
+- 包名：com.tiramisuccat.hyperotanoauth
+- 入口：com.tiramisuccat.hyperotanoauth.OtaNoAuthModule
 
 ## 拦截点
 
@@ -29,8 +30,13 @@
 | 安装窗口 | q0.D.b(Context) | true |
 | 企业策略判定 | q0.f.g(Context) | false |
 | 账号权限等级 | f0.l.W0(int) / f0.l.r1(int) | true / false |
+| 本地包在线校验 | f0.l.o1()，仅 G.Q3 / G.i1 调用点 | false |
 | 解析兜底 | UpdateInfo.<init>(String, Context) | authResult=-1 改 0 |
 | 校验兜底 | com.android.updater.x.b() | authResult=-1 改 0 |
+
+本地包在线校验对应提示「更新包验证失败：ROM包处于内测中，请确认已经登录有内测权限的小米账户」。
+关闭后本地安装包不再请求服务器校验，直接走本地安装分支。
+调用点限定在 G.Q3 与 G.i1，更新地址选择与重启失败分支不受影响。
 
 ## 构建
 
@@ -46,12 +52,13 @@ JDK 28 EA（build 29）不可用：Gradle 解析版本目录时依赖的反射�
 
 ## 安装
 
-1. 安装 release/HyperOTA-NoAuth-1.0.0.apk。
+1. 安装 release/HyperOTA-NoAuth-1.1.0.apk。
 2. LSPosed 中启用模块，作用域 com.android.updater。
 3. 重启系统更新或软重启。
 
 ## 限制
 
 - 服务端不返回 ROM 数据时，客户端无法生成更新包。
-- 符号名取自 9.7.2；其他版本需重新核对 q0.D / q0.f / f0.l / com.android.updater.x。
+- 本地安装仍由 recovery / update engine 校验包签名，模块不绕过这一层。
+- 符号名取自 9.7.2；其他版本需重新核对 q0.D / q0.f / f0.l / com.android.updater.x / com.android.updater.G。
 - 尚未真机验证。

@@ -37,6 +37,7 @@ class OtaNoAuthModule : XposedModule() {
         hookSystemUpdatePolicy(cl)
         hookEnterpriseRestriction(cl)
         hookUserLevel(cl)
+        hookOtaValidate(cl)
         hookUpdateInfoConstructors(cl)
         hookCheckResult(cl)
     }
@@ -113,6 +114,30 @@ class OtaNoAuthModule : XposedModule() {
         hook(l.getDeclaredMethod("r1", Int::class.javaPrimitiveType)).intercept { false }
     }
 
+    /**
+     * f0.l.o1()：设备特性 support_ota_validate。
+     * 开启时本地安装包必须先过服务器校验，服务器不返回 PkgRom 即报「更新包验证失败」。
+     * 仅在本地安装入口 G.Q3 与解包完成 G.i1 处关闭；
+     * 其余调用点（更新地址选择、重启失败分支）保持原值。
+     */
+    private fun hookOtaValidate(cl: ClassLoader) = guard("f0.l.o1") {
+        val g = Class.forName(UPDATER_G, false, cl)
+        // 防止调用点被内联后栈帧消失
+        deoptimize(g.getDeclaredMethod("Q3", String::class.java, String::class.java))
+        deoptimize(g.getDeclaredMethod("i1", Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType))
+        val l = Class.forName("f0.l", false, cl)
+        hook(l.getDeclaredMethod("o1")).intercept { chain ->
+            if (calledFrom(UPDATER_G, "Q3") || calledFrom(UPDATER_G, "i1")) false else chain.proceed()
+        }
+    }
+
+    private fun calledFrom(className: String, methodName: String): Boolean {
+        for (frame in Thread.currentThread().stackTrace) {
+            if (frame.className == className && frame.methodName == methodName) return true
+        }
+        return false
+    }
+
     /** 构造兜底：JSON 路径被内联时，authResult 仍不为 -1。 */
     private fun hookUpdateInfoConstructors(cl: ClassLoader) {
         for (name in arrayOf("com.android.updater.UpdateInfo", "com.android.updater.common.models.UpdateInfo")) {
@@ -171,6 +196,7 @@ class OtaNoAuthModule : XposedModule() {
 
     private companion object {
         const val TAG = "HyperOtaNoAuth"
+        const val UPDATER_G = "com.android.updater.G"
         const val NO_POLICY = -2
         const val AUTH_OK = 0
         const val AUTH_FAILED = -1
