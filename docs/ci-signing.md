@@ -52,7 +52,7 @@ Get-Content keystore\password-p521.txt -Raw | gh secret set KS_PASSWORD --env si
 - build 作业：无 secrets，构建未签名 APK 并上传 artifact。
 - sign 作业：绑定 `signing` 环境。
 - 下载未签名 APK。
-- 安装 build-tools 38.0.0-rc2。
+- 接受 SDK 许可，安装 build-tools 38.0.0-rc2；sdkmanager 失败时走直链下载并校验 SHA-1。
 - 把密钥 base64 解码到 `$RUNNER_TEMP/ks`，`umask 077`。
 - 调 `sign.sh` 签名，校验 v1 / v2 / v3.0 / v3.2。
 - 比对两张证书的 SHA-256 指纹，不符即失败。
@@ -71,9 +71,9 @@ Get-Content keystore\password-p521.txt -Raw | gh secret set KS_PASSWORD --env si
 - 证书指纹常量写在工作流 `env`，签名后强制比对。
 - 临时密钥在作业结束前删除。
 
-## 六、未验证项
+## 六、首跑结论
 
-- 工作流未在 GitHub 上运行过，首跑可能需要微调。
-- runner 上 `setup-java` 是否提供 Zulu 27 未验证；失败时改用其他发行版或手动下载。
-- build-tools 38.0.0-rc2 的安装 ID 两种写法都会尝试（`build-tools;38.0.0-rc2` 与 `build-tools/38.0.0-rc2`），都失败时作业报错退出。
-- 平台 37 由 AGP 自动下载，未显式安装。
+- build 作业通过：Zulu 27 可用，`./gradlew :app:assembleRelease` 可跑，平台 37 由 AGP 自动下载。
+- sign 作业是新虚拟机，必须自行接受 SDK 许可；`build-tools;38.0.0-rc2` 用 `android-sdk-preview-license`。
+- `sdkmanager` 装不上时改用直链 `build-tools_r38-rc2_linux.zip`，按 SHA-1 校验后解压到 `$ANDROID_HOME/build-tools/38.0.0-rc2`。
+- 签名与发布步骤尚未在 CI 跑通。

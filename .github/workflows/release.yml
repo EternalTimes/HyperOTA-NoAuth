@@ -27,6 +27,8 @@ env:
   JAVA_DISTRIBUTION: zulu
   JAVA_VERSION: '27'
   SIGN_BUILD_TOOLS_DIR: 38.0.0-rc2
+  SIGN_BUILD_TOOLS_URL: https://dl.google.com/android/repository/build-tools_r38-rc2_linux.zip
+  SIGN_BUILD_TOOLS_SHA1: ca5e3a70e7393d6fe06ff90f22f8a0d69432050c
   EXPECTED_CLASSICAL_SHA256: 56674e7e803c16acb0b00fd6a37201f8b640d6f2db4b5a618d2a760184c8a71b
   EXPECTED_PQC_SHA256: cbdc75049280ff314a73d29f203c6612d9025a5cd3ecb9e98ae35e66e49f12e6
 
@@ -85,18 +87,48 @@ jobs:
           name: unsigned-apk
           path: unsigned
           merge-multiple: true
+      - name: 接受 SDK 许可
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sdk="$(command -v sdkmanager || true)"
+          if [ -z "$sdk" ]; then
+            sdk="$(ls -1 "$sdk_root"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -z "$sdk" ]; then echo "未找到 sdkmanager" >&2; exit 1; fi
+          echo "sdkmanager=$sdk"
+          yes | "$sdk" --licenses > /dev/null 2>&1 || true
       - name: 安装签名用 build-tools
         run: |
           set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          bt="${{ env.SIGN_BUILD_TOOLS_DIR }}"
+          apksigner="$sdk_root/build-tools/$bt/apksigner"
           sdk="$(command -v sdkmanager || true)"
           if [ -z "$sdk" ]; then
-            sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/cmdline-tools/latest/bin/sdkmanager"
+            sdk="$(ls -1 "$sdk_root"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1 || true)"
           fi
-          for id in "build-tools;${{ env.SIGN_BUILD_TOOLS_DIR }}" "build-tools/${{ env.SIGN_BUILD_TOOLS_DIR }}"; do
-            if "$sdk" --install "$id" > /dev/null 2>&1; then break; fi
-          done
-          apksigner="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools/${{ env.SIGN_BUILD_TOOLS_DIR }}/apksigner"
+          if [ -n "$sdk" ]; then
+            "$sdk" --install "build-tools;$bt" || echo "sdkmanager 安装失败，改用直链下载" >&2
+          fi
+          if [ ! -x "$apksigner" ]; then
+            url="${{ env.SIGN_BUILD_TOOLS_URL }}"
+            sha="${{ env.SIGN_BUILD_TOOLS_SHA1 }}"
+            [ -n "$url" ] && [ -n "$sha" ] || { echo "缺少直链或 SHA-1" >&2; exit 1; }
+            dir="$RUNNER_TEMP/build-tools"
+            mkdir -p "$dir"
+            curl -fsSL --retry 3 -o "$dir/bt.zip" "$url"
+            printf '%s  %s\n' "$sha" "$dir/bt.zip" | sha1sum -c -
+            unzip -q "$dir/bt.zip" -d "$dir/x"
+            src="$dir/x"
+            only="$(ls -1 "$dir/x" | head -n 1)"
+            if [ "$(ls -1 "$dir/x" | wc -l)" = "1" ] && [ -d "$dir/x/$only" ]; then src="$dir/x/$only"; fi
+            mkdir -p "$sdk_root/build-tools/$bt"
+            cp -a "$src/." "$sdk_root/build-tools/$bt/"
+            chmod +x "$apksigner"
+          fi
           test -x "$apksigner" || { echo "未找到 $apksigner" >&2; exit 1; }
+          echo "apksigner=$apksigner"
       - name: 还原密钥到临时目录
         env:
           KEYSTORE_CLASSICAL_B64: ${{ secrets.KEYSTORE_CLASSICAL_B64 }}
