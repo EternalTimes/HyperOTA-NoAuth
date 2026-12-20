@@ -140,10 +140,14 @@ jobs:
           umask 077
           dir="$RUNNER_TEMP/ks"
           mkdir -p "$dir"
-          printf '%s' "$KEYSTORE_CLASSICAL_B64" | tr -d '[:space:]' | base64 -d > "$dir/classical-ec.p12"
-          printf '%s' "$KEYSTORE_PQC_B64" | tr -d '[:space:]' | base64 -d > "$dir/pqc-mldsa87.p12"
-          printf '%s' "$LINEAGE_CLASSICAL_B64" | tr -d '[:space:]' | base64 -d > "$dir/lineage-classical-ec.bin"
-          printf '%s' "$LINEAGE_PQC_B64" | tr -d '[:space:]' | base64 -d > "$dir/lineage-pqc-mldsa87.bin"
+          b64='A-Za-z0-9+/='
+          printf '%s' "$KEYSTORE_CLASSICAL_B64" | tr -dc "$b64" | base64 -d > "$dir/classical-ec.p12"
+          printf '%s' "$KEYSTORE_PQC_B64" | tr -dc "$b64" | base64 -d > "$dir/pqc-mldsa87.p12"
+          printf '%s' "$LINEAGE_CLASSICAL_B64" | tr -dc "$b64" | base64 -d > "$dir/lineage-classical-ec.bin"
+          printf '%s' "$LINEAGE_PQC_B64" | tr -dc "$b64" | base64 -d > "$dir/lineage-pqc-mldsa87.bin"
+          for f in "$dir"/*; do
+            [ -s "$f" ] || { echo "还原失败：$f 为空" >&2; exit 1; }
+          done
       - name: 签名并校验
         env:
           KS_CLASSICAL: ${{ runner.temp }}/ks/classical-ec.p12
@@ -158,7 +162,7 @@ jobs:
         run: |
           set -euo pipefail
           export APKSIGNER="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools/${{ env.SIGN_BUILD_TOOLS_DIR }}/apksigner"
-          KS_PASS="$(printf '%s' "${KS_PASS}" | tr -d '\r\n')"
+          KS_PASS="$(printf '%s' "${KS_PASS}" | tr -d '\r\n\357\273\277')"
           export KS_PASS
           bash sign.sh
       - name: 清理密钥
