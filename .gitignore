@@ -4,7 +4,7 @@ build/
 local.properties
 
 # 临时产物
-.workbuddy/
+.scratch/
 
 # 签名密钥
 keystore/
