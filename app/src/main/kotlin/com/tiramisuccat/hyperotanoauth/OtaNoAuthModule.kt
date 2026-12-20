@@ -1,4 +1,4 @@
-package com.hyperota.noauth
+package com.tiramisuccat.hyperotanoauth
 
 import android.content.Context
 import android.util.Log

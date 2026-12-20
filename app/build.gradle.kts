@@ -7,7 +7,7 @@ plugins {
 val javaVersion = providers.gradleProperty("moduleJavaVersion").getOrElse("21")
 
 android {
-    namespace = "com.hyperota.noauth"
+    namespace = "com.tiramisuccat.hyperotanoauth"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
 
