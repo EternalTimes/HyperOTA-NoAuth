@@ -7,7 +7,7 @@
 - libxposed API 102（minApiVersion=102，targetApiVersion=102，staticScope=true）
 - 作用域：com.android.updater
 - 包名：com.tiramisuccat.hyperotanoauth
-- 显示名称：hyper ota extra
+- 显示名称：HyperOTA Extra
 - 入口：com.tiramisuccat.hyperotanoauth.OtaNoAuthModule
 
 ## 拦截点
@@ -53,11 +53,21 @@ JDK 28 EA（build 29）不可用：Gradle 解析版本目录时依赖的反射�
 ## 签名
 
 - 命令：./sign.ps1
+- 签名工具：build-tools 38.0.0-rc2 的 apksigner
 - APK Signature Scheme v1 / v2 / v3
-- V3.2 混合签名：经典 RSA-3072 与后量子 ML-DSA-65 两个签名者
+- V3.2 混合签名：经典 ECDSA P-521 与后量子 ML-DSA-87 两个签名者
+- V3.2 块目标 API 37（Android 17）
+- v4 附属文件 .idsig 由 apksigner 默认生成，用于增量安装
 - 密钥、血统、口令都在 keystore/，已 gitignore
 - 血统由 tools/MakeLineage.java 生成，每个签名者一份单证书血统
-- 签名密钥与旧版 debug 密钥不同，升级前需先卸载旧版
+- 旧 RSA-3072 / ML-DSA-65 密钥保留在 keystore/，用于重签旧包或后续血统轮换
+- 签名密钥与旧版不同，升级前需先卸载旧版
+
+## CI
+
+- 工作流：.github/workflows/release.yml，签名作业绑定 signing 环境
+- Linux 版签名脚本：sign.sh，密钥与口令经环境变量注入
+- 环境、secrets 与加固说明见 docs/ci-signing.md
 
 ## 安装
 

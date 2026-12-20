@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="module_name">hyper ota extra</string>
+    <string name="module_name">HyperOTA Extra</string>
     <string name="module_description">移除 HyperOS 系统更新（com.android.updater）的 OTA 权限校验</string>
 </resources>
