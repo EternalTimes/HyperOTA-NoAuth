@@ -38,6 +38,13 @@
 - 签名：`./sign.ps1`
 - 环境与签名细节见 docs/build-signing.md。
 
+## 许可证
+
+AGPL-3.0（仅第 3 版），全文见 `LICENSE`。
+
+- 依赖 DexKit 为 Apache-2.0 / LGPL-3.0 双许可，本项目按 Apache-2.0 使用，不受其约束。
+- 思路参考 HyperCeiler（AGPL-3.0），未复制其代码。
+
 ## CI
 
 - 推送 `v*` tag 或手动触发 `.github/workflows/release.yml`，自动构建、签名并创建预发布。

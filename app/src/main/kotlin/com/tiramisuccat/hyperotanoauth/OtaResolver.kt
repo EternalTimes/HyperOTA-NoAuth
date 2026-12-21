@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// 完整许可见仓库根目录 LICENSE。
+
 package com.tiramisuccat.hyperotanoauth
 
 import android.util.Log
