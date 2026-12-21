@@ -6,12 +6,14 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import java.lang.reflect.Field
+import java.lang.reflect.Method
 
 /**
  * 移除 com.android.updater（HyperOS 系统更新）的 OTA 权限校验。
  *
- * 符号取自 9.7.2 实包 DEX 的真实名称。
- * 两层拦截：框架侧数据源 + 应用侧判定点，任一层生效即可放行。
+ * 第一层拦框架侧数据源，跨版本稳定。
+ * 第二层拦应用侧判定点，混淆成员由 OtaResolver 定位（DexKit 特征串 → 符号表兜底）。
+ * 任一层生效即可放行；解析失败只降级并写日志，不静默。
  */
 class OtaNoAuthModule : XposedModule() {
 
@@ -28,6 +30,14 @@ class OtaNoAuthModule : XposedModule() {
             return
         }
         log(Log.INFO, TAG, "hooking com.android.updater")
+
+        // 混淆成员一次性解析，解析完释放 DexKit 原生句柄
+        val resolver = OtaResolver(cl) { level, msg -> log(level, TAG, msg) }
+        val otaValidate = resolver.resolveOtaValidate()
+        val installEntry = resolver.resolveLocalInstallEntry()
+        val uncryptSuccess = resolver.resolveUncryptSuccess()
+        resolver.close()
+
         // 第一层：框架侧数据源
         hookDevicePolicySource(cl)
         hookRestrictionSource(cl)
@@ -37,9 +47,8 @@ class OtaNoAuthModule : XposedModule() {
         hookSystemUpdatePolicy(cl)
         hookEnterpriseRestriction(cl)
         hookUserLevel(cl)
-        hookOtaValidate(cl)
+        hookOtaValidate(otaValidate, listOfNotNull(installEntry, uncryptSuccess))
         hookUpdateInfoConstructors(cl)
-        hookCheckResult(cl)
     }
 
     private fun isUpdater(cl: ClassLoader): Boolean = try {
@@ -88,7 +97,7 @@ class OtaNoAuthModule : XposedModule() {
             }
     }
 
-    /** q0.D：DevicePolicyManager 系统更新策略判定。 */
+    /** q0.D：DevicePolicyManager 系统更新策略判定。符号随版本变化，失效只降级。 */
     private fun hookSystemUpdatePolicy(cl: ClassLoader) = guard("q0.D") {
         val d = Class.forName("q0.D", false, cl)
         // 冻结期：命中即整应用退出
@@ -101,13 +110,16 @@ class OtaNoAuthModule : XposedModule() {
         hook(d.getDeclaredMethod("b", Context::class.java)).intercept { true }
     }
 
-    /** q0.f：企业策略判定，命中则完全不检查更新。 */
+    /** q0.f：企业策略判定，命中则完全不检查更新。符号随版本变化，失效只降级。 */
     private fun hookEnterpriseRestriction(cl: ClassLoader) = guard("q0.f") {
         val f = Class.forName("q0.f", false, cl)
         hook(f.getDeclaredMethod("g", Context::class.java)).intercept { false }
     }
 
-    /** f0.l：账号权限等级。W0(<=3) 为有权限，r1(<=1) 为内测需二次确认。 */
+    /**
+     * f0.l 账号权限等级。W0(<=3) 为有权限，r1(<=1) 为内测需二次确认。
+     * 跨版本主要靠 UpdateInfo.userLevel 改写（字段名未混淆），此处为 9.7.2 符号兜底。
+     */
     private fun hookUserLevel(cl: ClassLoader) = guard("f0.l") {
         val l = Class.forName("f0.l", false, cl)
         hook(l.getDeclaredMethod("W0", Int::class.javaPrimitiveType)).intercept { true }
@@ -115,30 +127,33 @@ class OtaNoAuthModule : XposedModule() {
     }
 
     /**
-     * f0.l.o1()：设备特性 support_ota_validate。
+     * 本地包在线校验开关。
      * 开启时本地安装包必须先过服务器校验，服务器不返回 PkgRom 即报「更新包验证失败」。
-     * 仅在本地安装入口 G.Q3 与解包完成 G.i1 处关闭；
+     * 仅在本地安装入口与解包完成回调两个调用点返回 false；
      * 其余调用点（更新地址选择、重启失败分支）保持原值。
      */
-    private fun hookOtaValidate(cl: ClassLoader) = guard("f0.l.o1") {
-        val g = Class.forName(UPDATER_G, false, cl)
-        // 防止调用点被内联后栈帧消失
-        deoptimize(g.getDeclaredMethod("Q3", String::class.java, String::class.java))
-        deoptimize(g.getDeclaredMethod("i1", Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType))
-        val l = Class.forName("f0.l", false, cl)
-        hook(l.getDeclaredMethod("o1")).intercept { chain ->
-            if (calledFrom(UPDATER_G, "Q3") || calledFrom(UPDATER_G, "i1")) false else chain.proceed()
+    private fun hookOtaValidate(otaValidate: Method?, callSites: List<Method>) = guard("otaValidate") {
+        if (otaValidate == null) throw IllegalStateException("support_ota_validate 判定方法未定位")
+        if (callSites.isEmpty()) throw IllegalStateException("本地安装调用点未定位")
+        val sites = callSites.map { it.declaringClass.name + "#" + it.name }
+        callSites.forEach { deoptimize(it) }
+        log(Log.INFO, TAG, "otaValidate sites=" + sites.joinToString())
+        hook(otaValidate).intercept { chain ->
+            if (calledFromAny(sites)) false else chain.proceed()
         }
     }
 
-    private fun calledFrom(className: String, methodName: String): Boolean {
+    private fun calledFromAny(sites: List<String>): Boolean {
         for (frame in Thread.currentThread().stackTrace) {
-            if (frame.className == className && frame.methodName == methodName) return true
+            if (sites.contains(frame.className + "#" + frame.methodName)) return true
         }
         return false
     }
 
-    /** 构造兜底：JSON 路径被内联时，authResult 仍不为 -1。 */
+    /**
+     * 解析兜底：构造完成后修正 authResult 与 userLevel。
+     * authResult = -1 改 0；userLevel 统一改 2，同时满足 W0(<=3) 为真、r1(<=1) 为假。
+     */
     private fun hookUpdateInfoConstructors(cl: ClassLoader) {
         for (name in arrayOf("com.android.updater.UpdateInfo", "com.android.updater.common.models.UpdateInfo")) {
             try {
@@ -148,7 +163,7 @@ class OtaNoAuthModule : XposedModule() {
                 hook(ctor).intercept { chain ->
                     val result = chain.proceed()
                     val self = chain.getThisObject() ?: result
-                    if (self != null) clearAuthFailed(self)
+                    if (self != null) normalize(self)
                     result
                 }
                 log(Log.INFO, TAG, name + " constructor hooked")
@@ -158,27 +173,23 @@ class OtaNoAuthModule : XposedModule() {
         }
     }
 
-    /** 兜底：Parcel 等非 JSON 路径产生的 authResult = -1。 */
-    private fun hookCheckResult(cl: ClassLoader) = guard("com.android.updater.x") {
-        val x = Class.forName("com.android.updater.x", false, cl)
-        hook(x.getDeclaredMethod("b")).intercept { chain ->
-            val info = chain.proceed()
-            if (info != null) clearAuthFailed(info)
-            info
-        }
+    private fun normalize(info: Any) {
+        setIntField(info, "authResult", AUTH_FAILED, AUTH_OK)
+        setIntField(info, "userLevel", null, USER_LEVEL_OK)
     }
 
-    private fun clearAuthFailed(info: Any) {
-        var c: Class<*>? = info.javaClass
+    /** 仅当字段存在且（未指定原值或原值命中）时写入。 */
+    private fun setIntField(target: Any, name: String, from: Int?, to: Int) {
+        var c: Class<*>? = target.javaClass
         while (c != null) {
             val field: Field? = try {
-                c.getDeclaredField("authResult")
+                c.getDeclaredField(name)
             } catch (e: NoSuchFieldException) {
                 null
             }
-            if (field != null) {
+            if (field != null && field.type == Int::class.javaPrimitiveType) {
                 field.isAccessible = true
-                if (field.getInt(info) == AUTH_FAILED) field.setInt(info, AUTH_OK)
+                if (from == null || field.getInt(target) == from) field.setInt(target, to)
                 return
             }
             c = c.superclass
@@ -196,10 +207,10 @@ class OtaNoAuthModule : XposedModule() {
 
     private companion object {
         const val TAG = "HyperOtaNoAuth"
-        const val UPDATER_G = "com.android.updater.G"
         const val NO_POLICY = -2
         const val AUTH_OK = 0
         const val AUTH_FAILED = -1
+        const val USER_LEVEL_OK = 2
         const val KEY_POLICY_TYPE = "systemUpdatePolicyType"
         const val KEY_POSTPONED = "isPostponed"
         const val KEY_FREEZE = "isFreeze"

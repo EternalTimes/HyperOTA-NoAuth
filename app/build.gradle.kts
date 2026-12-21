@@ -14,8 +14,13 @@ android {
     defaultConfig {
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
+
+        // DexKit 原生库只保留 arm64，HyperOS 设备均为 arm64
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     buildTypes {
@@ -54,4 +59,6 @@ kotlin {
 
 dependencies {
     compileOnly(libs.libxposed.api)
+    // Apache-2.0 / LGPL-3.0 双许可，本项目按 Apache-2.0 使用
+    implementation(libs.dexkit)
 }
